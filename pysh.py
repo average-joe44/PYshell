@@ -20,6 +20,8 @@ import struct
 import threading
 import rsa
 
+from termcolor import cprint
+
 class Shell:
     def __init__(self):
         self.commands = [
@@ -43,6 +45,9 @@ class Shell:
             "sendfile", "recvfile",
             "chat"
         ]
+
+        self.bold = '\033[1m'
+        self.reset_bold = '\033[0m'
         
         self.running_chat_socket = True
         self.sock_chat = None
@@ -51,7 +56,7 @@ class Shell:
         self.public_partner = None
 
     def Get_Input(self):
-        prompt_text = f"PYSH({os.getcwd()})>>"
+        prompt_text = f"PYSH({os.getcwd()})>> "
 
         command = input(prompt_text)
 
@@ -62,7 +67,7 @@ class Shell:
         base = splitted[0]
         
         if base not in self.commands:
-            print(f"unknown command: '{base}', try 'help' for help")
+            print(f"unknown command: {self.bold}'{base}'{self.reset_bold}, try {self.bold}'help'{self.reset_bold} for help")
             return None
 
         return splitted
@@ -89,10 +94,11 @@ class Shell:
                 print("folders: ")
                 for folder in folders:
                     print(f" -{folder}")
-                
+
+                print(f"\nfolders: {len(folders)} | files: {len(files)}")
                 print()
             elif len(command) > 1 and delimeter not in command:
-                print("specify the folder using '>'")
+                print(f"specify the folder using {self.bold}'>'{self.reset_bold}")
             elif delimeter in command:
                 command = " ".join(command[1:])
                 folders = []
@@ -124,10 +130,12 @@ class Shell:
                         print(f" -{folder}")
                     
                     print()
+
+                print(f"folder(s): {len(folders)} | file(s): {len(files)}")
         except FileNotFoundError:
-            print(f"folder '{command}' does not exist")
+            print(f"folder {self.bold}'{command}'{self.reset_bold} does not exist")
         except NotADirectoryError:
-            print(f"'{command}' is a file, not directory")
+            print(f"folder {self.bold}'{command}'{self.reset_bold} is not a directory")
         except OSError as e:
             print(f"{e}")
 
@@ -141,100 +149,130 @@ class Shell:
         print(f"{cwd}")
 
     def MD(self, folder):
-        if len(folder) < 2:
-            print(" specify a folder name to make")
-        else:
-            for folders in folder[1:]:
-                if not os.path.exists(folders):
-                    os.mkdir(folders)
-                    print(f"making directory: '{folders}'")
-                else:
-                    print(f"folder '{folders}' already exist")
+        try:
+            if len(folder) < 2:
+                print("specify a folder name to make")
+            else:
+                for folders in folder[1:]:
+                    if not os.path.exists(folders):
+                        os.mkdir(folders)
+                        print(f"making directory: '{folders}'")
+                    else:
+                        print(f"folder {self.bold}'{folders}'{self.reset_bold} already exist")
+        except NotADirectoryError:
+            print(f"folder {self.bold}'{folders}'{self.reset_bold} is not a directory")
 
     def RD(self, folder):
         try:
             if len(folder) < 2:
-                print(" specify a folder to remove")
+                print("specify a folder to remove")
             else:
                 for rfold in folder[1:]:
                     if os.path.exists(rfold):
                         shutil.rmtree(rfold)
                         print(f"removing directory: '{rfold}'")
                     else:
-                        print(f"folder '{rfold}' does not exist")
+                        print(f"folder {self.bold}'{rfold}'{self.reset_bold} does not exist")
         except NotADirectoryError:
-            print(f"folder '{rfold}' is not a directory")
+            print(f"folder {self.bold}'{rfold}'{self.reset_bold} is not a directory")
 
     def CD(self, command):
         if len(command) < 2:
-            print(" specify a folder path")
+            print("specify a folder path")
         else:
             full_path = " ".join(command[1:])
             try:
                 os.chdir(full_path)
             except FileNotFoundError:
-                print(f"folder '{full_path}' does not exist")
+                print(f"folder {self.bold}'{full_path}'{self.reset_bold} does not exist")
             except PermissionError:
-                print(f"you had no permission to open '{full_path}' folder")
+                print(f"you had no permission to open {self.bold}'{full_path}'{self.reset_bold} folder")
             except OSError as e:
                 print(f"{e}")
 
     def REM(self, command):
-        to_remove = " ".join(command[1:])
-
-        if not to_remove:
-            print(" specify a file to remove")
+        if len(command) < 2:
+            print("specify a file to remove")
             return
 
-        to_remove = [to_remove]
+        recursive = False
+        args = []
+        for arg in command[1:]:
+            if arg in ("-r", "--recursive"):
+                recursive = True
+            else:
+                args.append(arg)
 
-        for rem in to_remove:
-            try:
-                if rem.startswith("*."):
-                    match = glob.glob(rem)
-                    if not match:
-                        print(f"no file that matches the pattern '{rem}'")
-                    else:
-                        yn = input(fr"remove all '{os.getcwd()}\{rem}'? (y/n)> ")
-                        if yn in ("y", "yes"):
-                            for file in match:
-                                try:
-                                    print(f"removing '{file}' file...")
-                                    os.remove(file)
-                                except PermissionError:
-                                    print(f"you had no permission to remove '{file}' file")
-                                except OSError as e:
-                                    print(f"{e}")
+        if not args:
+            print("specify a file/folder to remove")
+            return
+
+        rem = " ".join(args).strip('"\'')
+        path_obj = pathlib.Path(rem)
+            
+        try:
+            if any(char in rem for char in ('*', '?', '[')):
+                base_dir = path_obj.parent if path_obj.is_absolute() else pathlib.Path.cwd()
+                pattern = path_obj.name if path_obj.is_absolute() else rem
+
+                if recursive:
+                    matches = [p for p in base_dir.glob(pattern)]
+                else:
+                    matches = [p for p in base_dir.glob(pattern) if p.is_file()]
+                
+                if not matches:
+                    print(f"no file that matches the pattern {self.bold}'{rem}'{self.reset_bold}")
+                    return
+
+                yn = input(f"remove all {self.bold}{len(matches)}{self.reset_bold} file(s) matching {self.bold}'{base_dir / pattern}'{self.reset_bold}? (y/n)> ")
+                if yn.lower() not in ("y", "yes"):
+                    return
+
+                for file in matches:
+                    try:
+                        if file.is_dir():
+                            print(f"removing folder '{file}'...")
+                            shutil.rmtree(file)
+                        else:
+                            print(f"removing '{file}' file...")
+                            file.unlink()
+                    except PermissionError:
+                        print(f"you had no permission to remove {self.bold}'{file}'{self.reset_bold} file")
+                    except OSError as e:
+                        print(f"{e}")
+            else:
+                target_path = path_obj if path_obj.is_absolute() else pathlib.Path.cwd() / rem
+
+                if target_path.is_file():
+                    print(f"removing '{target_path}' file...")
+                    target_path.unlink()
+                elif target_path.is_dir():
+                    if recursive:
+                        yn = input(f"remove folder recursively {self.bold}'{target_path}'{self.reset_bold}? (y/n)> ")
+                        if yn.lower() in ("y", "yes"):
+                            print(f"removing folder '{target_path}'...")
+                            shutil.rmtree(target_path)
                         else:
                             return
-                else:
-                    abs_path = pathlib.Path(rem)
-                    if abs_path.is_absolute():
-                        if abs_path.is_file():
-                            print(f"removing '{abs_path}' file...")
-                            abs_path.unlink()
-                        elif abs_path.is_dir():
-                            print(f"file '{abs_path}' is a directory")
-                        else:
-                            print(f"no such file found: {abs_path}")
                     else:
-                        root_path = pathlib.Path.cwd()
-                        matches = [p for p in root_path.rglob(rem) if p.is_file()]
-
+                        print(f"folder {self.bold}'{target_path}'{self.reset_bold} is a directory. use '-r' or '--recursive' to remove")
+                else:
+                    if path_obj.is_absolute():
+                        print(f"no such file/folder found: {self.bold}'{rem}'{self.reset_bold}")
+                    else:
+                        matches = [p for p in pathlib.Path.cwd().rglob(rem) if p.is_file()]
                         if matches:
-                            for files in matches:
-                                print(f"removing '{files}' file...")
-                                files.unlink()
-                        elif os.path.isdir(rem):
-                            print(f"file '{rem}' is a directory")
+                            for file in matches:
+                                print(f"removing '{file}' file...")
+                                file.unlink()
                         else:
-                            print(f"no such file found: '{rem}'")
-                                
-            except PermissionError:
-                print(f"you had no permission to remove '{rem}' file")
-            except OSError as e:
-                print(f"{e}")
-
+                            print(f"no such file/folder found: {self.bold}'{rem}'{self.reset_bold}")
+                        
+        except PermissionError:
+            print(f"you had no permission to remove {self.bold}'{rem}'{self.reset_bold} file")
+        except OSError as e:
+            print(f"{e}")
+                
     def WRITE(self, command):
         if len(command) < 2:
             print("WRITE SAY")
@@ -249,9 +287,9 @@ class Shell:
                     with open(file, "w") as f:
                         f.write(con)
                 except IsADirectoryError:
-                    print(f"file '{filename}' is a directory")
+                    print(f"file {self.bold}'{filename}'{self.reset_bold} is a directory")
                 except PermissionError:
-                    print(f"you had no permission to write '{filename}' file")
+                    print(f"you had no permission to write {self.bold}'{filename}'{self.reset_bold} file")
                 except FileNotFoundError:
                     pass
                 except OSError as e:
@@ -262,7 +300,7 @@ class Shell:
     def READ(self, command):
         try:
             if len(command) < 2:
-                print(" specify a file to read")
+                print("specify a file to read")
             else:
                 for files in command[1:]:
                     with open(files, "rb") as f:
@@ -273,11 +311,11 @@ class Shell:
                         sys.stdout.flush()
                         print("\n")
         except FileNotFoundError:
-            print(f"file '{files}' does not exist")
+            print(f"file {self.bold}'{files}'{self.reset_bold} does not exist")
         except PermissionError:
-            print(f"you had no permission to read '{files}' file")
+            print(f"you had no permission to read {self.bold}'{files}'{self.reset_bold} file")
         except IsADirectoryError:
-            print(f"file '{files}' is a directory")
+            print(f"file {self.bold}'{files}'{self.reset_bold} is a directory")
         except OSError as e:
             print(f"{e}")
 
@@ -321,13 +359,13 @@ class Shell:
                 subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
             elif parsed.keep:
                 if parsed.seconds is not None:
-                    print("skipping '-s' since keep is running")
+                    print(f"skipping {self.bold}'-s'{self.reset_bold} since keep is running")
                 process = subprocess.Popen(["cmd.exe", "/k"] + unknown, 
                                         creationflags=CREATE_NEW_CONSOLE, 
                                         stdout=None, stderr=None, stdin=None)
             else:
                 if parsed.seconds is not None:
-                    print("skipping '-s' since keep is running")
+                    print(f"skipping {self.bold}'-s'{self.reset_bold} since keep is running")
 
                 print("wrong option, only use:\n"
                       " '-ims' or '--immediate' to immediately close terminal after 5 seconds\n"
@@ -337,14 +375,14 @@ class Shell:
         except SystemExit:
             print("failed to launch program, due to structural code or options format")
         except FileNotFoundError:
-            print(f"program does not exist")
+            print("program does not exist")
         except OSError:
-            print(f"failed to launch program, maybe missing keywords or untrue condition")
+            print("failed to launch program, maybe missing keywords or untrue condition")
 
     def PK(self, command):
         found = False
         if len(command) < 2:
-            print(" specify an image name to kill")
+            print("specify an image name to kill")
         else:
             for proc in psutil.process_iter(['pid', 'name']):
                 try:
@@ -355,16 +393,16 @@ class Shell:
                 except psutil.NoSuchProcess:
                     continue
                 except psutil.AccessDenied:
-                    print(f"you had no permission to kill '{proc.info['name']}' program")
+                    print(f"you had no permission to kill {self.bold}'{proc.info['name']}'{self.reset_bold} program")
                 except psutil.ZombieProcess:
-                    print(f"program '{proc.info['name']}' is a zombie process")
+                    print(f"program {self.bold}'{proc.info['name']}'{self.reset_bold} is a zombie process")
             if not found:
                 print("no such process found")
 
     def PDK(self, command):
         try:
             if len(command) < 2:
-                print(" specify a pid name to kill")
+                print("specify a pid name to kill")
             else:
                 command = int(command[1])
                 process = psutil.Process(command)
@@ -374,16 +412,16 @@ class Shell:
         except ValueError:
             print("the process must be pid (integer), not an image (string)")
         except psutil.AccessDenied:
-            print(f"you had no permission to kill '{program}' program")
+            print(f"you had no permission to kill {self.bold}'{program}'{self.reset_bold} program")
         except psutil.NoSuchProcess:
             print("no such process found")
         except psutil.ZombieProcess:
-            print(f"program '{program}' is a zombie process")
+            print(f"program {self.bold}'{program}'{self.reset_bold} is a zombie process")
 
     def MF(self, command):
         try:
             if len(command) < 2:
-                print(" specify a folder/file name to move into destinated folder")
+                print("specify a folder/file name to move into destinated folder")
             else:
                 command = " ".join(command[1:])
                 delimiter = "->"
@@ -401,18 +439,18 @@ class Shell:
                                 print(f"moving '{dstnt}' to '{dst}'...")
                                 shutil.move(source, dstnt)
                             else:
-                                print(f'"{source}" does not exist, try with "<file/foldername>" if it has spaces')
+                                print(f"file/folder {self.bold}'{source}'{self.reset_bold} does not exist, try with " + f'{self.bold}"<file/foldername>"{self.reset_bold}' + " if it has spaces")
                     else:
-                        print(" specify the folder destination with '->'")
+                        print(f"specify the folder destination with {self.bold}'->'{self.reset_bold}")
                 else:
-                    print(" specify the folder destination with '->'")
+                    print(f"specify the folder destination with {self.bold}'->'{self.reset_bold}")
         except:
             pass
 
     def CF(self, command):
         try:
             if len(command) < 2:
-                print(" specify a folder/file name to copy into destined folder")
+                print("specify a folder/file name to copy into destined folder")
             else:
                 command = " ".join(command[1:])
                 delimiter = "->"
@@ -430,15 +468,22 @@ class Shell:
                                 print(f"copying '{dstnt}' to '{dst}'...")
                                 shutil.copy(source, dstnt)
                             else:
-                                print(f"'{source}' does not exist, try with 'a<file/foldername>' if it has spaces")
+                                print(f"file/folder {self.bold}'{source}'{self.reset_bold} does not exist, try with " + f'{self.bold}"<file/foldername>"{self.reset_bold}' + " if it has spaces")
                     else:
-                        print(" specify the folder destination with '->'")
+                        print(f"specify the folder destination with {self.bold}'->'{self.reset_bold}")
                 else:
-                    print(" specify the folder destination with '->'")
+                    print(f"specify the folder destination with {self.bold}'->'{self.reset_bold}")
         except:
             pass
 
     def RF(self, command):
+        if len(command) < 2:
+            print("specify a file/folder to rename")
+            return
+        elif len(command) < 3:
+            print("specify a new name for the file/folder")
+            return
+        
         command = " ".join(command[1:])
         try:
             delimiter = " "
@@ -450,13 +495,13 @@ class Shell:
                     print(f"renaming '{src}' to '{new}'...")
                     os.rename(src, new)
                 else:
-                    print(f"'{src}' does not exist")
+                    print(f"file/folder {self.bold}'{src}'{self.reset_bold} does not exist")
         except ValueError:
             pass
         except FileNotFoundError:
-            pass        
+            pass
         except FileExistsError:
-            print(f"'{src}' already exist")
+            print(f"file/folder {self.bold}'{src}'{self.reset_bold} already exist")
         
     def PLAY_AUDIO(self, command):
         try:
@@ -499,7 +544,7 @@ class Shell:
 
                     elif event.type == pygame.KEYDOWN:
                         if event.key == pygame.K_ESCAPE:
-                            print("video stopped")
+                            print("music stopped")
                             pygame.mixer.music.stop()
                             running = False
 
@@ -600,7 +645,7 @@ class Shell:
     def is_file_audio_or_video(self, command):
         try:
             if len(command) < 2:
-                print(" specify an audio/video file to play")
+                print("specify an audio/video file to play")
             else:
                 command = " ".join(command[1:])
                 mime = magic.from_file(command, mime=True)
@@ -610,9 +655,11 @@ class Shell:
                 elif mime.startswith("video/"):
                     self.PLAY_VIDEO(command)
                 else:
-                    print(f"file '{command}' is not an audio/video file")
+                    print(f"file {self.bold}'{command}'{self.reset_bold} is not an audio/video file")
         except FileNotFoundError:
-            print(f"file '{command}' audio/video does not exist")
+            print(f"file {self.bold}'{command}'{self.reset_bold} audio/video does not exist")
+        except IsADirectoryError:
+            print(f"file {self.bold}'{command}'{self.reset_bold} is a directory")
         except OSError as e:
             print(f"{e}")
 
@@ -629,13 +676,13 @@ class Shell:
             except SyntaxError:
                 print("the syntax must be: <numbers> <operator> <numbers>")
         else:
-            print(f"unknown expression: '{expression}', only use (x, +, -, and /)")
+            print(f"unknown expression: {self.bold}'{expression}'{self.reset_bold}, only use (x, +, -, and /)")
 
     def SMILE(self, command):
         try:
             index_cam = " ".join(command[1:])
             if len(index_cam) < 2:
-                print("use 'front' for front camera, and 'back' for back camera")
+                print(f"use {self.bold}'front'{self.reset_bold} for front camera, and {self.bold}'back'{self.reset_bold} for back camera")
             else:
                 index_cam = index_cam.replace("front", "0").replace("back", "1")
                 cap = cv2.VideoCapture(int(index_cam))
@@ -651,11 +698,11 @@ class Shell:
                             print("can't get the frames")
                             break
 
-                        cv2.imshow("livecam: ESC -> exit, space -> take photo", frame)
+                        cv2.imshow("livecam: ESC/Q -> exit, space -> take photo", frame)
 
                         key =  cv2.waitKey(1) & 0xFF
 
-                        if key == 27:
+                        if key == 27 or key == ord('q'):
                             print("camera stopped")
                             break
                         elif key == 32:
@@ -667,7 +714,9 @@ class Shell:
                     cap.release()
                     cv2.destroyAllWindows()
         except ValueError:
-            print("use 'front' for front camera, or 'back' for back camera")
+            print(f"use {self.bold}'front'{self.reset_bold} for front camera, or {self.bold}'back'{self.reset_bold} for back camera")
+        except OSError as e:
+            print(f"{e}")
 
     def recv_all(self, sock,  n):
         data = bytearray()
@@ -707,6 +756,7 @@ class Shell:
                     return
                 except socket.timeout:
                     print("the host you are trying to connect to is timed out")
+                    return
                 except socket.error as e:
                     print(f"{e}")
                     return
@@ -721,7 +771,7 @@ class Shell:
                         sock.sendall(struct.pack("Q", 0))
                     except:
                         pass
-                    print(f"file '{file}' does not exist")
+                    print(f"file {self.bold}'{file}'{self.reset_bold} does not exist")
                     return
                 
                 filesize = os.path.getsize(filename=file)
@@ -745,15 +795,20 @@ class Shell:
                             except KeyboardInterrupt:
                                 print("\nstopped by user request")
                                 break
-                        print(f"\nsuccessfully sended file '{file}'")
+                        print(f"\nsuccessfully sent file {self.bold}'{file}'{self.reset_bold}")
                 except PermissionError:
-                    print(f"you have no permission to open and send '{file}' file")
+                    print(f"you have no permission to open and send {self.bold}'{file}'{self.reset_bold} file")
                 except socket.error as e:
                     print(f"{e}")
+                finally:
+                    try:
+                        sock.close()
+                    except:
+                        pass
             else:
-                print("specify the ip and port using '-' (<filename> > <ip> - <port>)")
+                print(f"specify the ip and port using {self.bold}'-'{self.reset_bold} (<filename> > <ip> {self.bold}-{self.reset_bold} <port>)")
         else:
-            print("specify the filename to ip and port using '>' (<filename> > <ip> - <port>)")
+            print(f"specify the filename to ip and port using {self.bold}'>'{self.reset_bold} (<filename> {self.bold}>{self.reset_bold} <ip> - <port>)")
 
     def RECV_FILE(self, command):
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -776,9 +831,10 @@ class Shell:
                     sock.bind((ip, port))
                 except socket.gaierror:
                     print("can't resolve hostname: hostname might be typed incorrectly")
+                    return
                 except OSError as e:
                     if e.errno == 98 or e.errno == 10048:
-                        print(f"port '{port}' is being used by other application")
+                        print(f"port {self.bold}'{str(port)}'{self.reset_bold} is being used by other application")
                     else:
                         print(f"{e}")
                     return
@@ -826,17 +882,22 @@ class Shell:
                                     print("\nstopped by user request")
                                     break
                             if recv == filesize:
-                                print(f"\nsuccessfully received file '{file}'")
+                                print(f"\nsuccessfully received file {self.bold}'{file}'{self.reset_bold}")
                             else:
-                                print(f"\nsuccessfully received file '{file}' (file might be corrupted): {recv}/{filesize} bytes")
+                                print(f"\nsuccessfully received file {self.bold}'{file}'{self.reset_bold} (file might be corrupted): {recv}/{filesize} bytes")
                     except PermissionError:
-                        print(f"you had no permission to receive and write '{file}' file")
+                        print(f"you had no permission to receive and write {self.bold}'{file}'{self.reset_bold} file")
                     except socket.error as e:
                         print(f"{e}")
+                    finally:
+                        try:
+                            sock.close()
+                        except:
+                            pass
             else:
-                print("specify the ip and port using '-' (<filename> > <ip> - <port>)")
+                print(f"specify the ip and port using {self.bold}'-'{self.reset_bold} (<filename> > <ip> {self.bold}-{self.reset_bold} <port>)")
         else:
-            print("specify the filename to ip and port using '>' (<filename> > <ip> - <port>)")
+            print(f"specify the filename to ip and port using {self.bold}'>'{self.reset_bold} (<filename> {self.bold}>{self.bold} <ip> - <port>)")
 
     def SEND_MSG(self, sock):
         from prompt_toolkit.patch_stdout import patch_stdout
@@ -873,8 +934,8 @@ class Shell:
                         continue
 
                     sock.send(rsa.encrypt(msg_byte, self.public_partner))
-                    print(f"\nyou: '{msg}'")
-                except rsa.OverflowError:
+                    print(f"you: {self.bold}{msg}{self.reset_bold}")
+                except OverflowError:
                     print("\nmessage length exceeds encryption limit")
                 except (socket.error, BrokenPipeError, OSError):
                     self.running_chat_socket = False
@@ -905,7 +966,7 @@ class Shell:
                 data = data.decode()
 
                 with patch_stdout():
-                    print(f"\nclient: {data}")
+                    print(f"\nclient: '{data}'")
 
             except rsa.DecryptionError:
                 with patch_stdout():
@@ -925,6 +986,32 @@ class Shell:
         option = " ".join(command[1:])
         host = "host"
         connect = "connect"
+        block_delimiter = "--block"
+        onlyfrom_delimiter = "--onlyfrom"
+        blocked_ip = None
+        excluded_ip = None
+
+        if onlyfrom_delimiter in option:
+            try:
+                _, ip_part = option.split(onlyfrom_delimiter, 1)
+                excluded_ip = ip_part.strip().split()[0]
+            except ValueError:
+                print(f"the {self.bold}'--onlyfrom'{self.reset_bold} format is wrong, should be {self.bold}'--onlyfrom <ip>'{self.reset_bold}")
+                return
+            except IndexError:
+                print("expected an ip to include")
+                return
+
+        if block_delimiter in option:
+            try:
+                _, ip_part = option.split(block_delimiter, 1)
+                blocked_ip = ip_part.strip().split()[0]
+            except ValueError:
+                print(f"the {self.bold}'--block'{self.reset_bold} format is wrong, should be {self.bold}'--block <ip>'{self.reset_bold}")
+                return
+            except IndexError:
+                print("expected an ip to block")
+                return
 
         if host in option:
             choice_ip = input("(enter your ip address or type 'global' for global hosting)> ")
@@ -941,6 +1028,7 @@ class Shell:
             
             if choice_ip == "global":
                 choice_ip = "0.0.0.0"
+
             try:
                 self.sock_chat.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 self.sock_chat.bind((choice_ip, int(choice_port)))
@@ -948,7 +1036,7 @@ class Shell:
                 print("can't resolve hostname: hostname might be typed incorrectly")
             except OSError as e:
                 if e.errno == 98 or e.errno == 10048:
-                    print(f"port '{str(choice_port)}' is being used by other application")
+                    print(f"port {self.bold}'{choice_port}'{self.reset_bold} is being used by other application")
                 else:
                     print(f"{e}")
                 return
@@ -971,9 +1059,21 @@ class Shell:
             
             try:
                 sock, addr = self.sock_chat.accept()
+                addr = addr[0]
+
+                if blocked_ip and addr == blocked_ip:
+                    print(f"connection from {self.bold}'{addr}'{self.reset_bold} is the blocked ip, exiting")
+                    sock.close()
+                    return
+
+                if excluded_ip and addr != excluded_ip:
+                    print(f"connection from {self.bold}'{addr}'{self.reset_bold} rejected,only from '{excluded_ip}', exiting")
+                    sock.close()
+                    return
+                
                 sock.sendall(self.public_key.save_pkcs1(format="PEM"))
                 self.public_partner = rsa.PublicKey.load_pkcs1(sock.recv(1024))
-                print(f"accepted connection from: {addr}")
+                print(f"accepted connection from: {self.bold}{addr}{self.reset_bold}")
             except socket.error as e:
                 print(f"{e}")
                 return
@@ -995,7 +1095,9 @@ class Shell:
             
             try:
                 sock = self.sock_chat
+                sock.settimeout(3.0)
                 sock.connect((choice_ip, int(choice_port)))
+                sock.settimeout(None)
                 self.public_partner = rsa.PublicKey.load_pkcs1(sock.recv(1024))
                 sock.sendall(self.public_key.save_pkcs1(format="PEM"))
             except socket.gaierror:
@@ -1063,31 +1165,50 @@ class Shell:
                 sys.exit()
 
             elif command[0] == "help":
-                print('''"""
+               cprint('''"""
 help:
+ basic command:
+ =====================================================
  -help      --> help
  -exit/quit --> exit the shell
  -clear     --> clear the terminal screen
+ -who?      --> shows the current user and system name
+ =====================================================
+
+ file & folder managing:
+ =====================================================
  -lf        --> list the files/folders in a folder
- -pd        --> print the current working directory
- -who?      --> shows the current user name
+ -cf/mf     --> copy (cf) or move (mf) a file/folder into the specified folder (with '->')
  -md/rd     --> make(md) or remove(rd) directories
+ -pd        --> print the current working directory
  -rf        --> rename a directory or a file
  -cd        --> change the working directory
  -rem       --> remove file(s)
  -write     --> print a text or pipe a text (with '>') into a file
  -read      --> read and print the content of a file(s)
+ =====================================================
+ 
+ windows system managing:
+ =====================================================
  -exec      --> run internal windows system cmd/powershell only commands
  -plist     --> list programs
  -pk/pdk    --> kill a program by (pk: image_name) or (pdk: pid_name)
- -cf/mf     --> copy (cf) or move (mf) a file/folder into the specified folder (with '->')
+ =====================================================
+
+ additional features:
+ =====================================================
  -play      --> play a video/audio file
  -math      --> calculate numbers directly on terminal
  -smile     --> open camera and take a picture (use 'front' for front camera and 'back' for back camera)
- -sendfile  --> send local file directly to host (host must be active and listening for connection)
- -recvfile  --> recv remote file from client (client must send a singular file with same extension and not a directory)
+
+ -file transfer:
+   -sendfile  --> send local file to host (host must be active and listening for connection)
+   -recvfile  --> recv remote file from client (client must send a singular file with same extension and not a directory)
+
  -chat      --> chat with someone in an encrypted tcp socket on terminal
-                """'''.strip('"'))
+                (use '--block' to block a ip or '--onlyfrom' to accept connection from specific ip address)
+ =====================================================
+                """'''.strip('"'), color='green')
 
             elif command[0] == "who?":
                 self.WHO()
@@ -1109,6 +1230,9 @@ help:
 
             elif command[0] == "rem":
                 self.REM(command)
+
+            elif command[0] == "search":
+                self.SEARCH(command)
 
             elif command[0] == "write":
                 self.WRITE(command)
