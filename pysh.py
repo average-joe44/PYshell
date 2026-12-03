@@ -191,87 +191,102 @@ class Shell:
                 print(f"{e}")
 
     def REM(self, command):
-        if len(command) < 2:
-            print("specify a file to remove")
-            return
+            if len(command) < 2:
+                print("specify a file/folder to remove")
+                return
 
-        recursive = False
-        args = []
-        for arg in command[1:]:
-            if arg in ("-r", "--recursive"):
-                recursive = True
-            else:
-                args.append(arg)
-
-        if not args:
-            print("specify a file/folder to remove")
-            return
-
-        rem = " ".join(args).strip('"\'')
-        path_obj = pathlib.Path(rem)
-            
-        try:
-            if any(char in rem for char in ('*', '?', '[')):
-                base_dir = path_obj.parent if path_obj.is_absolute() else pathlib.Path.cwd()
-                pattern = path_obj.name if path_obj.is_absolute() else rem
-
-                if recursive:
-                    matches = [p for p in base_dir.glob(pattern)]
+            recursive = False
+            raw_targets = []
+            for arg in command[1:]:
+                if arg in ("-r", "--recursive"):
+                    recursive = True
                 else:
-                    matches = [p for p in base_dir.glob(pattern) if p.is_file()]
+                    raw_targets.append(arg)
+
+            if not raw_targets:
+                print("specify a file/folder to remove")
+                return
                 
-                if not matches:
-                    print(f"no file that matches the pattern {self.bold}'{rem}'{self.reset_bold}")
-                    return
+            joined = " ".join(raw_targets)
+            try:
+                targets = shlex.split(joined) if ('"' in joined or "'" in joined) else [joined]
+            except ValueError:
+                targets = [joined.strip('"\'')]
 
-                yn = input(f"remove all {self.bold}{len(matches)}{self.reset_bold} file(s) matching {self.bold}'{base_dir / pattern}'{self.reset_bold}? (y/n)> ")
-                if yn.lower() not in ("y", "yes"):
-                    return
+            for rem in targets:
+                rem = rem.strip()
+                if not rem:
+                    continue
 
-                for file in matches:
-                    try:
-                        if file.is_dir():
-                            print(f"removing folder '{file}'...")
-                            shutil.rmtree(file)
+                path_obj = pathlib.Path(rem)
+                has_wildcard = any(ch in rem for ch in ("*", "?", "["))
+
+                try:
+                    if has_wildcard:
+                        if path_obj.is_absolute():
+                            matches = list(path_obj.parent.glob(path_obj.name))
                         else:
-                            print(f"removing '{file}' file...")
-                            file.unlink()
-                    except PermissionError:
-                        print(f"you had no permission to remove {self.bold}'{file}'{self.reset_bold} file")
-                    except OSError as e:
-                        print(f"{e}")
-            else:
-                target_path = path_obj if path_obj.is_absolute() else pathlib.Path.cwd() / rem
+                            matches = list(pathlib.Path.cwd().glob(rem))
 
-                if target_path.is_file():
-                    print(f"removing '{target_path}' file...")
-                    target_path.unlink()
-                elif target_path.is_dir():
-                    if recursive:
-                        yn = input(f"remove folder recursively {self.bold}'{target_path}'{self.reset_bold}? (y/n)> ")
-                        if yn.lower() in ("y", "yes"):
-                            print(f"removing folder '{target_path}'...")
-                            shutil.rmtree(target_path)
-                        else:
-                            return
+                        if not recursive:
+                            matches = [p for p in matches if not p.is_dir()]
+
+                        if not matches:
+                            print(f"no file/folder that matches the pattern {self.bold}'{rem}'{self.reset_bold}")
+                            continue
+
+                        yn = input(
+                            f"remove {self.bold}{len(matches)}{self.reset_bold} item(s) matching "
+                            f"{self.bold}'{rem}'{self.reset_bold}? (y/n)> "
+                        ).strip().lower()
+                        if yn not in ("y", "yes"):
+                            print("cancelled")
+                            continue
+
+                        for item in matches:
+                            try:
+                                if item.is_symlink() or item.is_file():
+                                    print(f"removing file '{item}'...")
+                                    item.unlink()
+                                elif item.is_dir():
+                                    if recursive:
+                                        print(f"removing folder '{item}'...")
+                                        shutil.rmtree(item)
+                                    else:
+                                        print(f"skipping folder '{item}' (use '-r' or '--recursive')")
+                            except PermissionError:
+                                print(f"you had no permission to remove {self.bold}'{item}'{self.reset_bold}")
+                            except OSError as e:
+                                print(f"failed to remove '{item}': {e}")
+
                     else:
-                        print(f"folder {self.bold}'{target_path}'{self.reset_bold} is a directory. use '-r' or '--recursive' to remove")
-                else:
-                    if path_obj.is_absolute():
-                        print(f"no such file/folder found: {self.bold}'{rem}'{self.reset_bold}")
-                    else:
-                        matches = [p for p in pathlib.Path.cwd().rglob(rem) if p.is_file()]
-                        if matches:
-                            for file in matches:
-                                print(f"removing '{file}' file...")
-                                file.unlink()
+                        target_path = path_obj if path_obj.is_absolute() else (pathlib.Path.cwd() / path_obj)
+
+                        if target_path.is_symlink() or target_path.is_file():
+                            print(f"removing file '{target_path}'...")
+                            target_path.unlink()
+                        elif target_path.is_dir():
+                            if recursive:
+                                yn = input(
+                                    f"remove folder recursively {self.bold}'{target_path}'{self.reset_bold}? (y/n)> "
+                                ).strip().lower()
+                                if yn in ("y", "yes"):
+                                    print(f"removing folder '{target_path}'...")
+                                    shutil.rmtree(target_path)
+                                else:
+                                    print("cancelled")
+                            else:
+                                print(
+                                    f"folder {self.bold}'{target_path}'{self.reset_bold} is a directory. "
+                                    f"use {self.bold}'-r'{self.reset_bold} or {self.bold}'--recursive'{self.reset_bold} to remove"
+                                )
                         else:
                             print(f"no such file/folder found: {self.bold}'{rem}'{self.reset_bold}")
-                        
-        except PermissionError:
-            print(f"you had no permission to remove {self.bold}'{rem}'{self.reset_bold} file")
-        except OSError as e:
-            print(f"{e}")
+
+                except PermissionError:
+                    print(f"you had no permission to remove {self.bold}'{rem}'{self.reset_bold}")
+                except OSError as e:
+                    print(f"{e}")
                 
     def WRITE(self, command):
         if len(command) < 2:
