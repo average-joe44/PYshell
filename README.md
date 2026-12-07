@@ -18,4 +18,6 @@ math  -> directly do and solve math problems on the terminal
 exec  -> execute windows system commands and programs
 smile -> open camera to capture photo with space button
 chat  -> chat with someone directly in terminal with encrypted tcp socket
+sendfile -> send file to someone (must be singular and not a folder)
+recvfile -> run this first to receive a file from someone (must have a same extension name)
 ```
